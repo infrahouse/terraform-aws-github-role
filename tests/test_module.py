@@ -1,7 +1,7 @@
 import json
 from subprocess import run
 from textwrap import dedent
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from os import path as osp, remove
 import pytest
@@ -10,6 +10,8 @@ from pytest_infrahouse import terraform_apply
 from tests.conftest import TERRAFORM_ROOT_DIR
 
 SUBJECT_CLAIM_KEY = "token.actions.githubusercontent.com:sub"
+# Numeric ID of the infrahouse GitHub organization (gh api orgs/infrahouse --jq .id). It is public.
+INFRAHOUSE_ORG_ID = 121984263
 
 
 def prepare_test_module(
@@ -17,6 +19,7 @@ def prepare_test_module(
     aws_region: str,
     test_role_arn: Optional[str],
     subject_claims: Optional[List[str]] = None,
+    gh_org_id: Optional[Union[int, str]] = None,
 ) -> str:
     """
     Write terraform.tf and terraform.tfvars of the test root module.
@@ -25,6 +28,7 @@ def prepare_test_module(
     :param aws_region: AWS region for the provider.
     :param test_role_arn: Role the provider assumes, or None to use the current credentials.
     :param subject_claims: Value for the module's subject_claims, or None to keep its default.
+    :param gh_org_id: Value for the module's gh_org_id, as a number or a string, or None to leave it unset.
     :return: Path to the test root module.
     """
     terraform_module_dir = osp.join(TERRAFORM_ROOT_DIR, "test_module")
@@ -61,6 +65,8 @@ def prepare_test_module(
                     """))
         if subject_claims is not None:
             fp.write(f"\nsubject_claims = {json.dumps(subject_claims)}\n")
+        if gh_org_id is not None:
+            fp.write(f"\ngh_org_id = {json.dumps(gh_org_id)}\n")
 
     return terraform_module_dir
 
@@ -198,5 +204,95 @@ def test_subject_claims_rejects_full_subject(
     assert plan.returncode != 0
     # Terraform wraps diagnostic text, so compare with whitespace collapsed.
     assert "subject_claims must be a non-empty list of claim suffixes" in " ".join(
+        plan.stderr.split()
+    )
+
+
+@pytest.mark.parametrize(
+    "subject_claims, gh_org_id, expected_patterns",
+    [
+        (
+            None,
+            str(INFRAHOUSE_ORG_ID),
+            [
+                "repo:infrahouse/test:*",
+                f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:*",
+            ],
+        ),
+        (
+            ["ref:refs/heads/main", "environment:production"],
+            INFRAHOUSE_ORG_ID,
+            [
+                "repo:infrahouse/test:ref:refs/heads/main",
+                f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:ref:refs/heads/main",
+                "repo:infrahouse/test:environment:production",
+                f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:environment:production",
+            ],
+        ),
+    ],
+    ids=["default-claims-string-id", "narrowed-claims-number-id"],
+)
+def test_gh_org_id_pins_immutable_pattern(
+    subject_claims,
+    gh_org_id,
+    expected_patterns,
+    boto3_session,
+    keep_after,
+    test_role_arn,
+    aws_region,
+):
+    """
+    With gh_org_id set, every immutable pattern pins the organization ID, so a subject from another
+    repository in the organization can't match through the "@*" wildcard. The legacy pattern doesn't
+    change. The ID is accepted both as a string and as a number.
+    """
+    terraform_module_dir = prepare_test_module(
+        "~> 6.0",
+        aws_region,
+        test_role_arn,
+        subject_claims=subject_claims,
+        gh_org_id=gh_org_id,
+    )
+
+    with terraform_apply(
+        terraform_module_dir,
+        destroy_after=not keep_after,
+        json_output=True,
+    ) as tf_output:
+        role = get_role(boto3_session, aws_region, tf_output["role_name"]["value"])
+        statement = role["AssumeRolePolicyDocument"]["Statement"][0]
+        assert sorted(
+            statement["Condition"]["StringLike"][SUBJECT_CLAIM_KEY]
+        ) == sorted(expected_patterns)
+
+
+def test_gh_org_id_rejects_non_numeric(
+    test_role_arn,
+    aws_region,
+):
+    """
+    The organization name in place of its ID would produce a pattern no token matches,
+    so the plan must fail on validation instead of creating a role nobody can assume.
+    """
+    terraform_module_dir = prepare_test_module(
+        "~> 6.0",
+        aws_region,
+        test_role_arn,
+        gh_org_id="infrahouse",
+    )
+    run(
+        ["terraform", "init", "-input=false", "-no-color"],
+        cwd=terraform_module_dir,
+        check=True,
+    )
+    plan = run(
+        ["terraform", "plan", "-input=false", "-no-color"],
+        cwd=terraform_module_dir,
+        capture_output=True,
+        text=True,
+    )
+    assert plan.returncode != 0
+    # Terraform wraps diagnostic text, so compare with whitespace collapsed.
+    assert "gh_org_id must be the numeric ID of the GitHub organization" in " ".join(
         plan.stderr.split()
     )
