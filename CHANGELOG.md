@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.7.1] - 2026-11-28
+
+### Documentation
+
+- Explain gh_org_id and the cross-repository match it closes
+- Set gh_org_id in the least-privilege and production examples
+- Restore the closing fence of the ECR example
+- Document gh_repo_id and the same-repository match it closes
+- Cover gh_repo_id in architecture and troubleshooting
+- Set gh_repo_id in the least-privilege and production examples
+
+### Features
+
+- Add gh_org_id to pin the organization ID in the immutable subject
+- Add gh_repo_id to pin the repository ID in the immutable subject
+
+### Miscellaneous Tasks
+
+- Update CHANGELOG for 1.7.0
+- Bump version to 1.7.0
+
+### Testing
+
+- Cover gh_org_id patterns and validation
+- Cover gh_repo_id and more rejected ID values
+
 ## [1.7.0] - 2026-11-28
 
 ## [1.6.0] - 2026-10-09
