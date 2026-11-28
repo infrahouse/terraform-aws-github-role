@@ -9,6 +9,14 @@ variable "gh_org_name" {
   type        = string
 }
 
+variable "gh_org_id" {
+  description = <<-EOT
+    Numeric ID of the GitHub organization, e.g. `121984263` for `infrahouse`.
+    Find it with `gh api orgs/<gh_org_name> --jq .id`.
+  EOT
+  type        = string
+}
+
 variable "repo_name" {
   description = "Repository name without the organization part. For instance, `aws-control`."
   type        = string
