@@ -66,6 +66,52 @@ Plan around what the trust policy allows:
 Workflows triggered by `pull_request` from a **fork** do not receive an OIDC token, so forks cannot assume
 the role. Be careful with `pull_request_target`, which runs with the base repository's permissions.
 
+## Pin the Organization ID
+
+Set `gh_org_id` on every role. Without it, a workflow in **another repository of the same organization** may
+be able to assume the role.
+
+The immutable subject pattern is `repo:<org>@*/<repo>@*:<claim>`, with the organization ID as a wildcard. IAM's
+`StringLike` `*` matches any characters, including `/`, `@` and `:`, so the first `*` can swallow the other
+repository's name and part of its trailing claim. Take a role for `infrahouse/deploy` with
+`subject_claims = ["environment:production"]`:
+
+```text
+pattern:  repo:infrahouse@*/deploy@*:environment:production
+subject:  repo:infrahouse@121984263/sandbox@555:environment:x/deploy@1:environment:production
+```
+
+The first `*` matches `121984263/sandbox@555:environment:x` and the second matches `1`, so a job in
+`infrahouse/sandbox` whose trailing claim (an environment name, for example) contains `/deploy@...:` gets
+the `deploy` role. The boundary becomes the organization, not the repository.
+
+With `gh_org_id` the pattern becomes `repo:infrahouse@121984263/deploy@*:environment:production`. After
+`@121984263/` the repository name is literal, and repository names can't contain `@`, so only `deploy`
+matches. The legacy pattern, `repo:<org>/<repo>:<claim>`, never had this gap: it has no wildcard before the
+repository name.
+
+The pinned ID also stops a different organization that later takes the same name from matching the immutable
+pattern.
+
+The organization ID is public. Look it up once:
+
+```bash
+gh api orgs/infrahouse --jq .id
+```
+
+```hcl
+module "github_role" {
+  # source and version as in Getting Started
+  gh_org_name    = "infrahouse"
+  gh_org_id      = "121984263"
+  repo_name      = "deploy"
+  subject_claims = ["environment:production"]
+}
+```
+
+`gh_org_id` defaults to `null`, which keeps the 1.6.0 trust policy, so existing roles don't change until you
+set it. See [Configuration](configuration.md#gh_org_id).
+
 ## Watch the Policies You Attach
 
 The module does not expose a `permissions_boundary` argument, so the guardrail is the set of policies you
@@ -88,8 +134,9 @@ it only for jobs that need it, and consider a dedicated role for those jobs.
 
 GitHub is moving to immutable subject claims (`repo:org@<org_id>/repo@<repo_id>:*`) so that renaming a
 repository does not silently transfer access. This module trusts both the legacy and immutable formats.
-Because the numeric IDs are wildcards, a *new* repository created with a previously used name in the same
-organization would also match — delete roles for repositories you retire.
+With `gh_org_id` set the organization ID is pinned, but the repository ID is always a wildcard, so a *new*
+repository created with a previously used name in the same organization would also match — delete roles for
+repositories you retire.
 
 ## Audit Who Used the Role
 

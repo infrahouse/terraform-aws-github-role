@@ -5,6 +5,7 @@
 | Name | Type | Default | Required | Description |
 |------|------|---------|:--------:|-------------|
 | `gh_org_name` | `string` | n/a | yes | GitHub organization (or user) that owns the repository |
+| `gh_org_id` | `string` | `null` | no | Numeric organization ID; pins it in the immutable subject pattern |
 | `repo_name` | `string` | n/a | yes | Repository name without the organization part |
 | `role_name` | `string` | `null` | no | Role name. Defaults to `ih-tf-<repo_name>-github` |
 | `max_session_duration` | `number` | `3600` | no | Maximum session duration in seconds (AWS allows 3600–43200) |
@@ -19,6 +20,35 @@ GitHub reports it in the token.
 ```hcl
 gh_org_name = "infrahouse"
 ```
+
+### `gh_org_id`
+
+The numeric ID of the organization in `gh_org_name`. GitHub puts it in the immutable subject claim,
+`repo:<org>@<org_id>/<repo>@<repo_id>:...`. When you set it, the module pins it in the immutable pattern:
+
+| `gh_org_id` | Immutable pattern |
+|-------------|-------------------|
+| `null` (default) | `repo:<gh_org_name>@*/<repo_name>@*:<claim>` |
+| `121984263` | `repo:<gh_org_name>@121984263/<repo_name>@*:<claim>` |
+
+The legacy pattern, `repo:<gh_org_name>/<repo_name>:<claim>`, is the same either way. Set it for every role:
+without it, a token from another repository in the same organization can match the role's immutable pattern.
+[Security](security.md#pin-the-organization-id) explains how.
+
+The ID is public. Look it up once per organization:
+
+```bash
+gh api orgs/infrahouse --jq .id
+```
+
+```hcl
+gh_org_name = "infrahouse"
+gh_org_id   = "121984263"
+```
+
+The variable takes a number or a numeric string; `121984263` and `"121984263"` render the same policy. Anything
+else, such as the organization name, fails validation. The repository ID stays a wildcard, so the role still
+trusts the repository by name.
 
 ### `repo_name`
 
