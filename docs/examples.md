@@ -78,14 +78,16 @@ module "github_role_production" {
   version = "1.6.0"
 
   gh_org_name    = "infrahouse"
-  gh_org_id      = "121984263" # gh api orgs/infrahouse --jq .id
+  gh_org_id      = "121984263" # gh api users/infrahouse --jq .id
   repo_name      = "my-service"
+  gh_repo_id     = "123456789" # gh api repos/infrahouse/my-service --jq .id
   subject_claims = ["ref:refs/heads/main"]
 }
 ```
 
-`gh_org_id` pins the organization ID in the immutable subject pattern, so a workflow in another repository of
-the organization can't match it. See [Security](security.md#pin-the-organization-id).
+`gh_org_id` and `gh_repo_id` leave no wildcard before the claim in the immutable subject pattern. Without them,
+another repository of the organization, or a job here with a made-up environment name, could match a role
+narrowed to `main`. See [Security](security.md#pin-the-organization-and-repository-ids).
 
 If the deployment job sets `environment: production`, its token carries `environment:production` instead; allow
 that claim and protect the environment. See [Configuration](configuration.md#subject_claims).

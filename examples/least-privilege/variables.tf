@@ -11,14 +11,21 @@ variable "gh_org_name" {
 
 variable "gh_org_id" {
   description = <<-EOT
-    Numeric ID of the GitHub organization, e.g. `121984263` for `infrahouse`.
-    Find it with `gh api orgs/<gh_org_name> --jq .id`.
+    Numeric ID of the repository owner, e.g. `121984263` for `infrahouse`.
+    Find it with `gh api users/<gh_org_name> --jq .id` (works for organizations and user accounts).
   EOT
   type        = string
 }
 
 variable "repo_name" {
   description = "Repository name without the organization part. For instance, `aws-control`."
+  type        = string
+}
+
+variable "gh_repo_id" {
+  description = <<-EOT
+    Numeric ID of the repository. Find it with `gh api repos/<gh_org_name>/<repo_name> --jq .id`.
+  EOT
   type        = string
 }
 
