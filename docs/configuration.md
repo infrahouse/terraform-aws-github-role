@@ -5,7 +5,8 @@
 | Name | Type | Default | Required | Description |
 |------|------|---------|:--------:|-------------|
 | `gh_org_name` | `string` | n/a | yes | GitHub organization (or user) that owns the repository |
-| `gh_org_id` | `string` | `null` | no | Numeric organization ID; pins it in the immutable subject pattern |
+| `gh_org_id` | `string` | `null` | no | Numeric ID of the repository owner; pins it in the immutable pattern |
+| `gh_repo_id` | `string` | `null` | no | Numeric repository ID; pins it in the immutable pattern (needs `gh_org_id`) |
 | `repo_name` | `string` | n/a | yes | Repository name without the organization part |
 | `role_name` | `string` | `null` | no | Role name. Defaults to `ih-tf-<repo_name>-github` |
 | `max_session_duration` | `number` | `3600` | no | Maximum session duration in seconds (AWS allows 3600–43200) |
@@ -23,23 +24,30 @@ gh_org_name = "infrahouse"
 
 ### `gh_org_id`
 
-The numeric ID of the organization in `gh_org_name`. GitHub puts it in the immutable subject claim,
-`repo:<org>@<org_id>/<repo>@<repo_id>:...`. When you set it, the module pins it in the immutable pattern:
+The numeric ID of the account in `gh_org_name`, an organization or a user. GitHub puts it in the immutable
+subject claim, `repo:<org>@<org_id>/<repo>@<repo_id>:...`. Set it together with `gh_repo_id`; the two decide the
+immutable pattern:
 
-| `gh_org_id` | Immutable pattern |
-|-------------|-------------------|
-| `null` (default) | `repo:<gh_org_name>@*/<repo_name>@*:<claim>` |
-| `121984263` | `repo:<gh_org_name>@121984263/<repo_name>@*:<claim>` |
+| `gh_org_id` | `gh_repo_id` | Immutable pattern |
+|-------------|--------------|-------------------|
+| `null` (default) | `null` (default) | `repo:<gh_org_name>@*/<repo_name>@*:<claim>` |
+| `121984263` | `null` | `repo:<gh_org_name>@121984263/<repo_name>@*:<claim>` |
+| `121984263` | `715828810` | `repo:<gh_org_name>@121984263/<repo_name>@715828810:<claim>` |
+| `null` | set | rejected at plan time |
 
-The legacy pattern, `repo:<gh_org_name>/<repo_name>:<claim>`, is the same either way. Set it for every role:
-without it, a token from another repository in the same organization can match the role's immutable pattern.
-[Security](security.md#pin-the-organization-id) explains how.
+The legacy pattern, `repo:<gh_org_name>/<repo_name>:<claim>`, is the same in every case. Each `*` left before
+the claim also matches `/`, `@` and `:`, so a made-up trailing claim can match through it. With only
+`gh_org_id` set, other repositories can't match, but a job in the same repository with a crafted environment
+name can still match a narrowed `subject_claims`. [Security](security.md#pin-the-organization-and-repository-ids)
+shows both cases.
 
-The ID is public. Look it up once per organization:
+The ID is public, and you look it up once; the module does not query GitHub:
 
 ```bash
-gh api orgs/infrahouse --jq .id
+gh api users/infrahouse --jq .id
 ```
+
+`users/<name>` works for organizations and user accounts. (`orgs/<name>` works for organizations only.)
 
 ```hcl
 gh_org_name = "infrahouse"
@@ -47,8 +55,32 @@ gh_org_id   = "121984263"
 ```
 
 The variable takes a number or a numeric string; `121984263` and `"121984263"` render the same policy. Anything
-else, such as the organization name, fails validation. The repository ID stays a wildcard, so the role still
-trusts the repository by name.
+else, such as the organization name, fails validation.
+
+### `gh_repo_id`
+
+The numeric ID of the repository in `repo_name`. With `gh_org_id` it removes the last wildcard before the
+claim, which matters most when `subject_claims` is narrowed: without it, a job in the same repository that names
+an environment such as `x:ref:refs/heads/main` matches a role narrowed to `ref:refs/heads/main`.
+
+Look it up once:
+
+```bash
+gh api repos/infrahouse/aws-control --jq .id
+```
+
+```hcl
+gh_org_name = "infrahouse"
+gh_org_id   = "121984263"
+repo_name   = "aws-control"
+gh_repo_id  = "123456789"  # the value the command above prints
+```
+
+It takes a number or a numeric string, like `gh_org_id`. It requires `gh_org_id`: with the organization ID
+still a wildcard the pattern stays open, so the plan fails if only `gh_repo_id` is set.
+
+The ID belongs to the repository, not its name. Renaming keeps the ID (update `repo_name`); deleting and
+recreating a repository gives it a new one, so update `gh_repo_id` too.
 
 ### `repo_name`
 
