@@ -9,6 +9,25 @@ variable "gh_org_name" {
   type        = string
 }
 
+variable "gh_org_id" {
+  description = <<-EOT
+    Numeric ID of the GitHub organization, e.g. `121984263` for `infrahouse`. Find it with
+    `gh api orgs/<gh_org_name> --jq .id`. When set, the immutable subject pattern pins the organization ID,
+    `repo:<org>@<org_id>/<repo>@*:<claim>`, so a token from another repository in the same organization can't
+    match it. Leave it `null` to keep the organization ID a wildcard. Accepts a number or a numeric string.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.gh_org_id == null ? true : can(regex("^[1-9][0-9]*$", var.gh_org_id))
+    error_message = <<-EOT
+      gh_org_id must be the numeric ID of the GitHub organization, not its name. Find it with
+      "gh api orgs/<gh_org_name> --jq .id", or leave gh_org_id null. Got: ${jsonencode(var.gh_org_id)}
+    EOT
+  }
+}
+
 variable "repo_name" {
   description = "Repository name in GitHub. Without the organization part."
   type        = string
