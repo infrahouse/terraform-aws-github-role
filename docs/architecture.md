@@ -87,13 +87,23 @@ the immutable format from 2026-07-15.
 | Immutable | `repo:infrahouse@12345/aws-control@67890:ref:refs/heads/main` | New and renamed repositories |
 
 The module allows both patterns, so the same configuration works before and after GitHub flips a repository
-to the immutable format. Because the numeric IDs are matched with `@*`, the module does not need to know
-them at plan time.
+to the immutable format. The repository ID is always matched with `@*`, so the module does not need to know
+it at plan time. The organization ID is a wildcard too, unless you set `gh_org_id`:
+
+| `gh_org_id` | Immutable pattern |
+|-------------|-------------------|
+| `null` (default) | `repo:infrahouse@*/aws-control@*:*` |
+| `"121984263"` | `repo:infrahouse@121984263/aws-control@*:*` |
+
+!!! warning
+    `StringLike` `*` also matches `/`, `@` and `:`. With a wildcard organization ID, a subject from another
+    repository in the same organization can match when its trailing claim contains `/<repo>@...:`. Set
+    `gh_org_id` to close that; see [Security](security.md#pin-the-organization-id).
 
 !!! note
-    Matching `repo:<org>@*/<repo>@*:*` trusts any organization/repository ID pair whose *names* match. If a
-    repository is deleted and its name later claimed elsewhere in the same organization, the new repository
-    would also match. Pinning the numeric IDs requires a custom trust policy outside this module.
+    The repository ID stays a wildcard, so the role trusts the repository by *name*. If a repository is
+    deleted and its name later claimed elsewhere in the same organization, the new repository would also
+    match.
 
 ## Role Naming and Tags
 

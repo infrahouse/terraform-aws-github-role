@@ -54,6 +54,10 @@ through these in order:
    sets `environment:` gets `environment:<name>`, a `pull_request` run gets `pull_request`, and other jobs get
    `ref:refs/heads/<branch>` or `ref:refs/tags/<tag>`. A deploy job on `main` with `environment: production`
    is rejected by `subject_claims = ["ref:refs/heads/main"]`. Allow the claim the job actually sends.
+8. **Wrong `gh_org_id`.** With `gh_org_id` set, the immutable pattern only matches that organization ID. A
+   repository that sends immutable claims is rejected if the ID is another number, such as a user or
+   repository ID. Compare it with `gh api orgs/<gh_org_name> --jq .id`, or with the number after `@` in the
+   printed `sub` below.
 
 To see the claim AWS actually received, print the subject in the workflow:
 
