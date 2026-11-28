@@ -253,3 +253,4 @@ resource "aws_iam_role_policy" "ecr_push" {
   role   = module.github_role.github_role_name
   policy = data.aws_iam_policy_document.ecr_push.json
 }
+```
