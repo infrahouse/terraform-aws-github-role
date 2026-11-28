@@ -87,23 +87,26 @@ the immutable format from 2026-07-15.
 | Immutable | `repo:infrahouse@12345/aws-control@67890:ref:refs/heads/main` | New and renamed repositories |
 
 The module allows both patterns, so the same configuration works before and after GitHub flips a repository
-to the immutable format. The repository ID is always matched with `@*`, so the module does not need to know
-it at plan time. The organization ID is a wildcard too, unless you set `gh_org_id`:
+to the immutable format. By default it matches both numeric IDs with `@*`, so it does not need to know them.
+`gh_org_id` and `gh_repo_id` replace those wildcards with the IDs you look up once; the module never queries
+GitHub:
 
-| `gh_org_id` | Immutable pattern |
-|-------------|-------------------|
-| `null` (default) | `repo:infrahouse@*/aws-control@*:*` |
-| `"121984263"` | `repo:infrahouse@121984263/aws-control@*:*` |
+| `gh_org_id` | `gh_repo_id` | Immutable pattern |
+|-------------|--------------|-------------------|
+| `null` (default) | `null` (default) | `repo:infrahouse@*/aws-control@*:*` |
+| `"121984263"` | `null` | `repo:infrahouse@121984263/aws-control@*:*` |
+| `"121984263"` | `"123456789"` | `repo:infrahouse@121984263/aws-control@123456789:*` |
 
 !!! warning
     `StringLike` `*` also matches `/`, `@` and `:`. With a wildcard organization ID, a subject from another
-    repository in the same organization can match when its trailing claim contains `/<repo>@...:`. Set
-    `gh_org_id` to close that; see [Security](security.md#pin-the-organization-id).
+    repository in the same organization can match when its trailing claim contains `/<repo>@...:`. With a
+    wildcard repository ID, a job in the same repository can match a narrowed `subject_claims` through a
+    made-up environment name such as `x:ref:refs/heads/main`. Set both IDs to leave no wildcard before the
+    claim; see [Security](security.md#pin-the-organization-and-repository-ids).
 
 !!! note
-    The repository ID stays a wildcard, so the role trusts the repository by *name*. If a repository is
-    deleted and its name later claimed elsewhere in the same organization, the new repository would also
-    match.
+    The legacy pattern matches the repository by *name*, with or without the IDs. Pinning is about removing
+    the wildcards before the claim, not about name reuse: delete roles for repositories you retire.
 
 ## Role Naming and Tags
 
