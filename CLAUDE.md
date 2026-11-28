@@ -67,9 +67,10 @@ is named `ih-tf-test-github`, and that its trust policy carries both subject-cla
 All tests share that directory through `prepare_test_module()`, which also writes `subject_claims` into
 `terraform.tfvars` when a test passes it. `test_subject_claims_narrowed` applies with two claims and checks
 both name formats for each; `test_subject_claims_rejects_full_subject` only runs `terraform plan` and expects
-the variable's validation error. `gh_org_id` follows the same pattern: `test_gh_org_id_pins_immutable_pattern`
-applies with the infrahouse organization ID (once as a string, once as a number) and checks the exact patterns,
-and `test_gh_org_id_rejects_non_numeric` expects the validation error. After a local run,
+the variable's validation error. `gh_org_id` and `gh_repo_id` follow the same pattern:
+`test_gh_ids_pin_immutable_pattern` applies with the organization ID alone and with both IDs (as strings and as
+numbers) and checks the exact patterns, and `test_gh_ids_rejected` runs `terraform plan` with bad values and with
+`gh_repo_id` but no `gh_org_id`, expecting the validation or precondition error. After a local run,
 `git checkout test_data/test_module/terraform.tfvars` restores the tracked copy.
 
 ## Versioning

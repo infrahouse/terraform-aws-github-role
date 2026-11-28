@@ -53,6 +53,9 @@ module "github_role" {
 
 The claim a job sends depends on how it runs; see [Configuration](configuration.md#subject_claims).
 
+A narrowed claim only holds for repositories that send immutable subjects if `gh_org_id` and `gh_repo_id` are
+set; see [Pin the Organization and Repository IDs](#pin-the-organization-and-repository-ids).
+
 Plan around what the trust policy allows:
 
 - **One role per repository.** Never share a role between repositories with different blast radii.
@@ -66,14 +69,17 @@ Plan around what the trust policy allows:
 Workflows triggered by `pull_request` from a **fork** do not receive an OIDC token, so forks cannot assume
 the role. Be careful with `pull_request_target`, which runs with the base repository's permissions.
 
-## Pin the Organization ID
+## Pin the Organization and Repository IDs
 
-Set `gh_org_id` on every role. Without it, a workflow in **another repository of the same organization** may
-be able to assume the role.
+Set `gh_org_id` and `gh_repo_id` on every role, and above all on a role with narrowed `subject_claims`.
 
-The immutable subject pattern is `repo:<org>@*/<repo>@*:<claim>`, with the organization ID as a wildcard. IAM's
-`StringLike` `*` matches any characters, including `/`, `@` and `:`, so the first `*` can swallow the other
-repository's name and part of its trailing claim. Take a role for `infrahouse/deploy` with
+Without them, the immutable subject pattern is `repo:<org>@*/<repo>@*:<claim>`. IAM's `StringLike` `*` matches
+any characters, including `/`, `@` and `:`, so each `*` before the claim can absorb part of a made-up trailing
+claim, such as an environment name. GitHub's documentation doesn't list the characters an environment name may
+contain, and a job can name an environment that doesn't exist yet: GitHub creates it with no protection rules.
+So don't count on a strange environment name being refused.
+
+**Organization ID wildcard: another repository's subject matches.** Take a role for `infrahouse/deploy` with
 `subject_claims = ["environment:production"]`:
 
 ```text
@@ -82,21 +88,32 @@ subject:  repo:infrahouse@121984263/sandbox@555:environment:x/deploy@1:environme
 ```
 
 The first `*` matches `121984263/sandbox@555:environment:x` and the second matches `1`, so a job in
-`infrahouse/sandbox` whose trailing claim (an environment name, for example) contains `/deploy@...:` gets
-the `deploy` role. The boundary becomes the organization, not the repository.
+`infrahouse/sandbox` gets the `deploy` role. `gh_org_id` closes this: after `@121984263/` the repository name is
+literal, and repository names can't contain `@`.
 
-With `gh_org_id` the pattern becomes `repo:infrahouse@121984263/deploy@*:environment:production`. After
-`@121984263/` the repository name is literal, and repository names can't contain `@`, so only `deploy`
-matches. The legacy pattern, `repo:<org>/<repo>:<claim>`, never had this gap: it has no wildcard before the
-repository name.
+**Repository ID wildcard: a made-up claim in the same repository matches.** With only `gh_org_id` set, a role
+narrowed to `main` still has a `*` before the claim:
 
-The pinned ID also stops a different organization that later takes the same name from matching the immutable
-pattern.
+```text
+pattern:  repo:infrahouse@121984263/deploy@*:ref:refs/heads/main
+subject:  repo:infrahouse@121984263/deploy@67890:environment:x:ref:refs/heads/main
+```
 
-The organization ID is public. Look it up once:
+The `*` matches `67890:environment:x`, so a job on any branch that names the environment
+`x:ref:refs/heads/main` assumes a role meant for `main` only. The same trick gets past the reviewers on a
+protected `production` environment, with an environment named `x:environment:production`. `gh_repo_id` closes
+this: `repo:infrahouse@121984263/deploy@67890:ref:refs/heads/main` has no wildcard before the claim.
+
+The legacy pattern, `repo:<org>/<repo>:<claim>`, has no wildcard before the claim, so neither gap applies to it.
+
+The point of pinning is to remove these wildcards, not to stop a repository name from being reused: the legacy
+pattern still matches by name.
+
+Both IDs are fixed values you look up once. The module does not query GitHub:
 
 ```bash
-gh api orgs/infrahouse --jq .id
+gh api users/infrahouse --jq .id                  # owner ID; works for organizations and user accounts
+gh api repos/infrahouse/deploy --jq .id           # repository ID
 ```
 
 ```hcl
@@ -105,12 +122,14 @@ module "github_role" {
   gh_org_name    = "infrahouse"
   gh_org_id      = "121984263"
   repo_name      = "deploy"
-  subject_claims = ["environment:production"]
+  gh_repo_id     = "67890"
+  subject_claims = ["ref:refs/heads/main"]
 }
 ```
 
-`gh_org_id` defaults to `null`, which keeps the 1.6.0 trust policy, so existing roles don't change until you
-set it. See [Configuration](configuration.md#gh_org_id).
+`gh_repo_id` requires `gh_org_id`: with the organization ID still a wildcard the pattern stays open, so the plan
+fails. Both default to `null`, which keeps the 1.6.0 trust policy, so existing roles don't change until you set
+them. See [Configuration](configuration.md#gh_org_id).
 
 ## Watch the Policies You Attach
 
@@ -134,9 +153,10 @@ it only for jobs that need it, and consider a dedicated role for those jobs.
 
 GitHub is moving to immutable subject claims (`repo:org@<org_id>/repo@<repo_id>:*`) so that renaming a
 repository does not silently transfer access. This module trusts both the legacy and immutable formats.
-With `gh_org_id` set the organization ID is pinned, but the repository ID is always a wildcard, so a *new*
-repository created with a previously used name in the same organization would also match — delete roles for
-repositories you retire.
+The legacy pattern matches by name, so a *new* repository created with a previously used name in the same
+organization can match it — delete roles for repositories you retire. A repository that is deleted and
+recreated gets a new ID, so a role with `gh_repo_id` stops matching its immutable subjects until you update the
+ID.
 
 ## Audit Who Used the Role
 
