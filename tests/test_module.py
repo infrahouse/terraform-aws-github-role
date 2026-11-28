@@ -10,8 +10,10 @@ from pytest_infrahouse import terraform_apply
 from tests.conftest import TERRAFORM_ROOT_DIR
 
 SUBJECT_CLAIM_KEY = "token.actions.githubusercontent.com:sub"
-# Numeric ID of the infrahouse GitHub organization (gh api orgs/infrahouse --jq .id). It is public.
+# Numeric ID of the infrahouse GitHub organization (gh api users/infrahouse --jq .id). It is public.
 INFRAHOUSE_ORG_ID = 121984263
+# The test repository "test" is never used to assume the role, so any repository ID will do.
+TEST_REPO_ID = 715828810
 
 
 def prepare_test_module(
@@ -20,6 +22,7 @@ def prepare_test_module(
     test_role_arn: Optional[str],
     subject_claims: Optional[List[str]] = None,
     gh_org_id: Optional[Union[int, str]] = None,
+    gh_repo_id: Optional[Union[int, str]] = None,
 ) -> str:
     """
     Write terraform.tf and terraform.tfvars of the test root module.
@@ -29,6 +32,7 @@ def prepare_test_module(
     :param test_role_arn: Role the provider assumes, or None to use the current credentials.
     :param subject_claims: Value for the module's subject_claims, or None to keep its default.
     :param gh_org_id: Value for the module's gh_org_id, as a number or a string, or None to leave it unset.
+    :param gh_repo_id: Value for the module's gh_repo_id, as a number or a string, or None to leave it unset.
     :return: Path to the test root module.
     """
     terraform_module_dir = osp.join(TERRAFORM_ROOT_DIR, "test_module")
@@ -67,6 +71,8 @@ def prepare_test_module(
             fp.write(f"\nsubject_claims = {json.dumps(subject_claims)}\n")
         if gh_org_id is not None:
             fp.write(f"\ngh_org_id = {json.dumps(gh_org_id)}\n")
+        if gh_repo_id is not None:
+            fp.write(f"\ngh_repo_id = {json.dumps(gh_repo_id)}\n")
 
     return terraform_module_dir
 
@@ -209,11 +215,12 @@ def test_subject_claims_rejects_full_subject(
 
 
 @pytest.mark.parametrize(
-    "subject_claims, gh_org_id, expected_patterns",
+    "subject_claims, gh_org_id, gh_repo_id, expected_patterns",
     [
         (
             None,
             str(INFRAHOUSE_ORG_ID),
+            None,
             [
                 "repo:infrahouse/test:*",
                 f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:*",
@@ -222,6 +229,7 @@ def test_subject_claims_rejects_full_subject(
         (
             ["ref:refs/heads/main", "environment:production"],
             INFRAHOUSE_ORG_ID,
+            None,
             [
                 "repo:infrahouse/test:ref:refs/heads/main",
                 f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:ref:refs/heads/main",
@@ -229,12 +237,28 @@ def test_subject_claims_rejects_full_subject(
                 f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@*:environment:production",
             ],
         ),
+        (
+            ["ref:refs/heads/main", "environment:production"],
+            str(INFRAHOUSE_ORG_ID),
+            TEST_REPO_ID,
+            [
+                "repo:infrahouse/test:ref:refs/heads/main",
+                f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@{TEST_REPO_ID}:ref:refs/heads/main",
+                "repo:infrahouse/test:environment:production",
+                f"repo:infrahouse@{INFRAHOUSE_ORG_ID}/test@{TEST_REPO_ID}:environment:production",
+            ],
+        ),
     ],
-    ids=["default-claims-string-id", "narrowed-claims-number-id"],
+    ids=[
+        "default-claims-string-org-id",
+        "narrowed-claims-number-org-id",
+        "narrowed-claims-org-and-repo-id",
+    ],
 )
-def test_gh_org_id_pins_immutable_pattern(
+def test_gh_ids_pin_immutable_pattern(
     subject_claims,
     gh_org_id,
+    gh_repo_id,
     expected_patterns,
     boto3_session,
     keep_after,
@@ -242,9 +266,10 @@ def test_gh_org_id_pins_immutable_pattern(
     aws_region,
 ):
     """
-    With gh_org_id set, every immutable pattern pins the organization ID, so a subject from another
-    repository in the organization can't match through the "@*" wildcard. The legacy pattern doesn't
-    change. The ID is accepted both as a string and as a number.
+    gh_org_id replaces the "*" for the organization ID in every immutable pattern, and gh_repo_id the one
+    for the repository ID, so no wildcard is left before the claim. "*" also matches "/", "@" and ":", so
+    each wildcard would let a made-up trailing claim match. The legacy pattern doesn't change. The IDs are
+    accepted both as strings and as numbers.
     """
     terraform_module_dir = prepare_test_module(
         "~> 6.0",
@@ -252,6 +277,7 @@ def test_gh_org_id_pins_immutable_pattern(
         test_role_arn,
         subject_claims=subject_claims,
         gh_org_id=gh_org_id,
+        gh_repo_id=gh_repo_id,
     )
 
     with terraform_apply(
@@ -266,19 +292,65 @@ def test_gh_org_id_pins_immutable_pattern(
         ) == sorted(expected_patterns)
 
 
-def test_gh_org_id_rejects_non_numeric(
+@pytest.mark.parametrize(
+    "gh_org_id, gh_repo_id, expected_error",
+    [
+        (
+            "infrahouse",
+            None,
+            "gh_org_id must be the numeric ID of the repository owner",
+        ),
+        ("", None, "gh_org_id must be the numeric ID of the repository owner"),
+        ("-5", None, "gh_org_id must be the numeric ID of the repository owner"),
+        ("0121", None, "gh_org_id must be the numeric ID of the repository owner"),
+        (
+            INFRAHOUSE_ORG_ID,
+            "test",
+            "gh_repo_id must be the numeric ID of the repository",
+        ),
+        (INFRAHOUSE_ORG_ID, "", "gh_repo_id must be the numeric ID of the repository"),
+        (
+            INFRAHOUSE_ORG_ID,
+            "-5",
+            "gh_repo_id must be the numeric ID of the repository",
+        ),
+        (
+            INFRAHOUSE_ORG_ID,
+            "0121",
+            "gh_repo_id must be the numeric ID of the repository",
+        ),
+        (None, TEST_REPO_ID, "gh_repo_id is set but gh_org_id is not"),
+    ],
+    ids=[
+        "org-name",
+        "org-empty",
+        "org-negative",
+        "org-leading-zero",
+        "repo-name",
+        "repo-empty",
+        "repo-negative",
+        "repo-leading-zero",
+        "repo-without-org",
+    ],
+)
+def test_gh_ids_rejected(
+    gh_org_id,
+    gh_repo_id,
+    expected_error,
     test_role_arn,
     aws_region,
 ):
     """
-    The organization name in place of its ID would produce a pattern no token matches,
-    so the plan must fail on validation instead of creating a role nobody can assume.
+    A value that isn't a GitHub numeric ID would produce a pattern no token matches, and a repository ID
+    without an organization ID would leave the organization wildcard open. The plan must fail instead of
+    creating the role.
     """
     terraform_module_dir = prepare_test_module(
         "~> 6.0",
         aws_region,
         test_role_arn,
-        gh_org_id="infrahouse",
+        gh_org_id=gh_org_id,
+        gh_repo_id=gh_repo_id,
     )
     run(
         ["terraform", "init", "-input=false", "-no-color"],
@@ -293,6 +365,4 @@ def test_gh_org_id_rejects_non_numeric(
     )
     assert plan.returncode != 0
     # Terraform wraps diagnostic text, so compare with whitespace collapsed.
-    assert "gh_org_id must be the numeric ID of the GitHub organization" in " ".join(
-        plan.stderr.split()
-    )
+    assert expected_error in " ".join(plan.stderr.split())
