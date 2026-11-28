@@ -7,6 +7,7 @@ module "github_role" {
   version = "1.6.0"
 
   gh_org_name          = var.gh_org_name
+  gh_org_id            = var.gh_org_id # so another repository in the organization can't match the role
   repo_name            = var.repo_name
   role_name            = var.role_name
   max_session_duration = var.max_session_duration

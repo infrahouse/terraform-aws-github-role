@@ -78,10 +78,14 @@ module "github_role_production" {
   version = "1.6.0"
 
   gh_org_name    = "infrahouse"
+  gh_org_id      = "121984263" # gh api orgs/infrahouse --jq .id
   repo_name      = "my-service"
   subject_claims = ["ref:refs/heads/main"]
 }
 ```
+
+`gh_org_id` pins the organization ID in the immutable subject pattern, so a workflow in another repository of
+the organization can't match it. See [Security](security.md#pin-the-organization-id).
 
 If the deployment job sets `environment: production`, its token carries `environment:production` instead; allow
 that claim and protect the environment. See [Configuration](configuration.md#subject_claims).
@@ -249,4 +253,3 @@ resource "aws_iam_role_policy" "ecr_push" {
   role   = module.github_role.github_role_name
   policy = data.aws_iam_policy_document.ecr_push.json
 }
-```
