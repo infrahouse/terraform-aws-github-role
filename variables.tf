@@ -11,10 +11,10 @@ variable "gh_org_name" {
 
 variable "gh_org_id" {
   description = <<-EOT
-    Numeric ID of the GitHub organization, e.g. `121984263` for `infrahouse`. Find it with
-    `gh api orgs/<gh_org_name> --jq .id`. When set, the immutable subject pattern pins the organization ID,
-    `repo:<org>@<org_id>/<repo>@*:<claim>`, so a token from another repository in the same organization can't
-    match it. Leave it `null` to keep the organization ID a wildcard. Accepts a number or a numeric string.
+    Numeric ID of the account that owns the repository, e.g. `121984263` for `infrahouse`. Find it once with
+    `gh api users/<gh_org_name> --jq .id`, which works for organizations and user accounts. When set, the
+    immutable subject pattern pins it: `repo:<org>@<org_id>/<repo>@*:<claim>`. Leave it `null` to keep the
+    organization ID a wildcard. Accepts a number or a numeric string.
   EOT
   type        = string
   default     = null
@@ -22,8 +22,27 @@ variable "gh_org_id" {
   validation {
     condition     = var.gh_org_id == null ? true : can(regex("^[1-9][0-9]*$", var.gh_org_id))
     error_message = <<-EOT
-      gh_org_id must be the numeric ID of the GitHub organization, not its name. Find it with
-      "gh api orgs/<gh_org_name> --jq .id", or leave gh_org_id null. Got: ${jsonencode(var.gh_org_id)}
+      gh_org_id must be the numeric ID of the repository owner, not its name. Find it with
+      "gh api users/<gh_org_name> --jq .id", or leave gh_org_id null. Got: ${jsonencode(var.gh_org_id)}
+    EOT
+  }
+}
+
+variable "gh_repo_id" {
+  description = <<-EOT
+    Numeric ID of the repository. Find it once with `gh api repos/<gh_org_name>/<repo_name> --jq .id`. Requires
+    `gh_org_id`. With both set, the immutable subject pattern has no wildcard before the claim:
+    `repo:<org>@<org_id>/<repo>@<repo_id>:<claim>`. Leave it `null` to keep the repository ID a wildcard.
+    Accepts a number or a numeric string.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.gh_repo_id == null ? true : can(regex("^[1-9][0-9]*$", var.gh_repo_id))
+    error_message = <<-EOT
+      gh_repo_id must be the numeric ID of the repository, not its name. Find it with
+      "gh api repos/<gh_org_name>/<repo_name> --jq .id", or leave gh_repo_id null. Got: ${jsonencode(var.gh_repo_id)}
     EOT
   }
 }

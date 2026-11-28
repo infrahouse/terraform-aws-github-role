@@ -27,8 +27,8 @@ Writing the trust policy by hand is where GitHub OIDC setups usually go wrong: t
   `repo:org@<org_id>/repo@<repo_id>:*` format that new and renamed repositories receive from 2026-07-15
 - **Narrows who can assume the role** — `subject_claims` limits it to, say, the default branch or one
   environment, in both claim formats
-- **Pins the organization ID** — with `gh_org_id`, a token from another repository in the same organization
-  can't match the immutable subject pattern
+- **Pins the owner and repository IDs** — with `gh_org_id` and `gh_repo_id`, the immutable subject pattern has
+  no wildcard before the claim, so neither another repository nor a made-up claim can match it
 - **Stays unopinionated about permissions** — no bundled policies means no accidental over-privilege
 - **Names roles predictably** — `ih-tf-<repo_name>-github` by default, so roles are easy to audit across
   accounts
@@ -39,7 +39,7 @@ Writing the trust policy by hand is where GitHub OIDC setups usually go wrong: t
 - IAM role with a GitHub Actions OIDC trust policy, scoped to one `org/repo`
 - Support for legacy and immutable GitHub subject claims
 - Optional subject-claim narrowing (`subject_claims`; any workflow in the repository by default)
-- Optional organization-ID pinning in the immutable subject pattern (`gh_org_id`)
+- Optional owner- and repository-ID pinning in the immutable subject pattern (`gh_org_id`, `gh_repo_id`)
 - Optional custom role name (`role_name`)
 - Configurable session length (`max_session_duration`, 1 hour by default)
 - Outputs the role name and ARN for policy attachment and workflow configuration
@@ -128,8 +128,8 @@ Full documentation is available at
 > workflow in the repository then effectively owns the AWS account.
 
 - **Least privilege** — attach resource-scoped policies for the exact actions the workflow performs
-- **Pin the organization ID** — set `gh_org_id` so other repositories in the organization can't match the
-  role's immutable subject pattern
+- **Pin the IDs** — set `gh_org_id` and `gh_repo_id` so no wildcard is left before the claim in the role's
+  immutable subject pattern, especially when `subject_claims` is narrowed
 - **One role per repository and environment** — separate `staging` and `production`, ideally in separate
   accounts
 - **Protect privileged workflows** — the role trusts every branch of the repository, so gate deployments
@@ -174,8 +174,9 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_gh_org_id"></a> [gh\_org\_id](#input\_gh\_org\_id) | Numeric ID of the GitHub organization, e.g. `121984263` for `infrahouse`. Find it with<br/>`gh api orgs/<gh_org_name> --jq .id`. When set, the immutable subject pattern pins the organization ID,<br/>`repo:<org>@<org_id>/<repo>@*:<claim>`, so a token from another repository in the same organization can't<br/>match it. Leave it `null` to keep the organization ID a wildcard. Accepts a number or a numeric string. | `string` | `null` | no |
+| <a name="input_gh_org_id"></a> [gh\_org\_id](#input\_gh\_org\_id) | Numeric ID of the account that owns the repository, e.g. `121984263` for `infrahouse`. Find it once with<br/>`gh api users/<gh_org_name> --jq .id`, which works for organizations and user accounts. When set, the<br/>immutable subject pattern pins it: `repo:<org>@<org_id>/<repo>@*:<claim>`. Leave it `null` to keep the<br/>organization ID a wildcard. Accepts a number or a numeric string. | `string` | `null` | no |
 | <a name="input_gh_org_name"></a> [gh\_org\_name](#input\_gh\_org\_name) | GitHub organization name. | `string` | n/a | yes |
+| <a name="input_gh_repo_id"></a> [gh\_repo\_id](#input\_gh\_repo\_id) | Numeric ID of the repository. Find it once with `gh api repos/<gh_org_name>/<repo_name> --jq .id`. Requires<br/>`gh_org_id`. With both set, the immutable subject pattern has no wildcard before the claim:<br/>`repo:<org>@<org_id>/<repo>@<repo_id>:<claim>`. Leave it `null` to keep the repository ID a wildcard.<br/>Accepts a number or a numeric string. | `string` | `null` | no |
 | <a name="input_max_session_duration"></a> [max\_session\_duration](#input\_max\_session\_duration) | Maximum session duration in seconds for the IAM role. | `number` | `3600` | no |
 | <a name="input_repo_name"></a> [repo\_name](#input\_repo\_name) | Repository name in GitHub. Without the organization part. | `string` | n/a | yes |
 | <a name="input_role_name"></a> [role\_name](#input\_role\_name) | Name of the role. If left unset, the role name will be `ih-tf-var.repo_name-github`. | `string` | `null` | no |
